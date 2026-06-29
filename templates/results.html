@@ -1,0 +1,223 @@
+{% extends "base.html" %}
+{% block title %}Results — ATS Resume Analyzer{% endblock %}
+{% block content %}
+
+{% set score_color = 'success' if score > 75 else ('warning' if score > 45 else 'danger') %}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
+  <h2 class="fw-bold mb-0">Analysis Results</h2>
+  <div>
+    {% if parent_rid %}
+      <a href="{{ url_for('results', rid=parent_rid) }}" class="btn btn-outline-primary me-2">⬅ Back to Previous Analysis</a>
+    {% endif %}
+    <a href="{{ url_for('index') }}" class="btn btn-outline-secondary">⬅ New Analysis</a>
+  </div>
+</div>
+
+<div class="card score-hero shadow-sm mb-4 text-center">
+  <div class="card-body py-4">
+    <div class="display-6 fw-bold text-{{ score_color }}">ATS Score: {{ score }}%</div>
+    <div class="text-muted">{{ ats_results.verdict }} &middot; Role profile: {{ ats_results.role_profile }}</div>
+  </div>
+</div>
+
+<ul class="nav nav-tabs" id="resultTabs" role="tablist">
+  <li class="nav-item" role="presentation">
+    <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-analysis" type="button">📋 Analysis Output</button>
+  </li>
+  <li class="nav-item" role="presentation">
+    <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-roadmap" type="button">🗺 Career Roadmap</button>
+  </li>
+  <li class="nav-item" role="presentation">
+    <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-alt" type="button">🔀 Job Catalogs</button>
+  </li>
+  <li class="nav-item" role="presentation">
+    <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-live" type="button">🌐 Alternative Jobs</button>
+  </li>
+</ul>
+
+<div class="tab-content border border-top-0 rounded-bottom p-3 bg-white">
+
+  <!-- ============ TAB 1: ANALYSIS ============ -->
+  <div class="tab-pane fade show active" id="tab-analysis" role="tabpanel">
+    <div class="row mb-3 text-center border rounded py-2 bg-light g-2">
+      <div class="col-6 col-md-3 border-end">
+        <strong class="text-secondary small uppercase">Semantic Alignment</strong><br>
+        <span class="fs-5 fw-bold text-primary">{{ ats_results.semantic_alignment }}%</span>
+      </div>
+      <div class="col-6 col-md-3 border-end">
+        <strong class="text-secondary small uppercase">Keyword Fulfillment</strong><br>
+        <span class="fs-5 fw-bold text-primary">{{ ats_results.keyword_fulfillment }}%</span>
+      </div>
+      <div class="col-6 col-md-3 border-end">
+        <strong class="text-secondary small uppercase">Matched Keywords</strong><br>
+        <span class="fs-5 fw-bold text-success">✔ {{ ats_results.matched_keywords_count }}</span>
+      </div>
+      <div class="col-6 col-md-3">
+        <strong class="text-secondary small uppercase">Missing Keywords</strong><br>
+        <span class="fs-5 fw-bold text-danger">✘ {{ ats_results.missing_keywords_count }}</span>
+      </div>
+    </div>
+    <pre class="bg-light p-3 rounded" style="white-space:pre-wrap; font-size:0.85rem;">{{ full_report }}</pre>
+  </div>
+
+  <!-- ============ TAB 2: ROADMAP ============ -->
+  <div class="tab-pane fade" id="tab-roadmap" role="tabpanel">
+    {% if not roadmap %}
+      <p class="text-muted">⚠ No skill-gap data available — no roadmap could be built. Great job, no missing skills!</p>
+    {% else %}
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+          <strong>Study pace:</strong> {{ roadmap.study_hours_per_week|round|int }} h/week &nbsp;|&nbsp;
+          <strong>Total ETA:</strong> {{ roadmap.total_weeks|round(0, 'ceil')|int }} weeks
+          ({{ roadmap.total_buffered_hours|round|int }} h incl. 20% practice buffer)
+        </div>
+        <a href="{{ url_for('export_pdf', rid=rid) }}" class="btn btn-sm btn-primary">📄 Export PDF</a>
+      </div>
+
+      <div class="card mb-4">
+        <div class="card-header fw-bold">📊 ATS Score Simulation</div>
+        <div class="card-body">
+          <div class="mb-2">
+            Current ATS: <strong>{{ sim.original_ats|round(1) }}%</strong>
+            <div class="progress mb-2"><div class="progress-bar bg-secondary" style="width: {{ sim.original_ats }}%"></div></div>
+          </div>
+          <div class="mb-2">
+            Projected ATS: <strong>{{ sim.simulated_ats|round(1) }}%</strong>
+            <div class="progress mb-2"><div class="progress-bar bg-success" style="width: {{ sim.simulated_ats }}%"></div></div>
+          </div>
+          <div class="small text-muted">
+            Keyword Match: {{ sim.original_keyword|round(0)|int }}% → 100% &nbsp;|&nbsp;
+            Semantic Align: {{ sim.original_semantic|round(1) }}% → {{ sim.simulated_semantic|round(1) }}%
+            ({{ sim.skills_acquired }} skills acquired)
+          </div>
+        </div>
+      </div>
+
+      {% for phase in roadmap.phases %}
+      <div class="card mb-3">
+        <div class="card-header fw-bold">
+          {{ phase.label }}
+          <span class="badge bg-secondary float-end">
+            {{ phase.weeks_to_complete(roadmap.study_hours_per_week)|round(0,'ceil')|int }} weeks
+            ({{ phase.total_buffered_hours()|round|int }} h)
+          </span>
+        </div>
+        <div class="card-body">
+          {% for node in phase.skills %}
+          <div class="border rounded p-3 mb-2">
+            <div class="d-flex justify-content-between flex-wrap">
+              <h6 class="fw-bold mb-1">▸ {{ node.skill }}</h6>
+              <div>
+                <span class="badge {{ 'bg-danger' if node.priority == 'Required' else 'bg-warning text-dark' }}">{{ node.priority }}</span>
+                <span class="badge bg-info text-dark">{{ 'GAP' if 'gap' in node.status else 'PARTIAL' }}</span>
+              </div>
+            </div>
+            {% if node.prerequisites %}
+              <div class="small text-muted mb-1">Prereqs: {{ node.prerequisites|join(', ') }}</div>
+            {% endif %}
+            <div class="small mb-2">⏱ Est. time: {{ node.buffered_hours()|round|int }} h
+              ({{ node.weeks_to_complete(roadmap.study_hours_per_week)|round(0,'ceil')|int }} weeks)</div>
+
+            {% if not node.courses %}
+              <div class="text-muted small">⚠ No courses found for this skill.</div>
+            {% else %}
+              <div class="small">📚 Recommended Courses:</div>
+              <ul class="small mb-0">
+                {% for course in node.courses %}
+                <li>
+                  <span class="badge bg-light text-dark border">{{ course.platform }}</span>
+                  {{ course.name }} (~{{ course.effective_hours()|round|int }} h)
+                  {% if course.url %} — <a href="{{ course.url }}" target="_blank" rel="noopener">link</a>{% endif %}
+                </li>
+                {% endfor %}
+              </ul>
+            {% endif %}
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endfor %}
+    {% endif %}
+  </div>
+
+  <!-- ============ TAB 3: ALTERNATIVE JOBS ============ -->
+  <div class="tab-pane fade" id="tab-alt" role="tabpanel">
+    {% set qualified_alts = alternative_jobs|selectattr('ats_score', 'ge', 50)|list if alternative_jobs else [] %}
+    {% if not qualified_alts %}
+      <p class="text-muted">No alternative job matches scored at or above the 50% ATS threshold.</p>
+    {% else %}
+
+      <div class="row">
+        {% for alt in qualified_alts %}
+        {% set verdict_color = 'success' if alt.verdict == 'Strong' else ('warning' if alt.verdict == 'Moderate' else 'danger') %}
+        <div class="col-md-6 mb-3">
+          <div class="card h-100">
+            <div class="card-body">
+              <h6 class="fw-bold">#{{ loop.index }} {{ alt.title }}</h6>
+              </span>
+
+              <div class="mt-2">
+                {% if alt.urls %}
+                  {% for site, link in alt.urls.items() %}
+                    <a class="btn btn-sm btn-outline-primary me-1 mb-1" href="{{ link }}" target="_blank" rel="noopener">🔗 {{ site|capitalize }}</a>
+                  {% endfor %}
+                {% endif %}
+              </div>
+            </div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </div>
+
+  <!-- ============ TAB 4: LIVE WEB SCRAPING ============ -->
+  <div class="tab-pane fade" id="tab-live" role="tabpanel">
+    {% if not live_jobs %}
+      <p class="text-muted">
+        ⚠ No live postings were returned.<br>
+        Possible reasons: LinkedIn / Wuzzuf blocked the request (rate-limiting or anti-bot),
+        no network connection during the scrape, or all scraped postings scored below the
+        qualifying threshold (35%).<br>
+        Tip: try again in a few minutes, or check the <strong>Alternative Jobs</strong> tab,
+        which uses the offline catalogue instead.
+      </p>
+    {% else %}
+
+      <div class="row">
+        {% for job in live_jobs %}
+        <div class="col-md-6 mb-3">
+          <div class="card h-100">
+            <div class="card-body">
+              <h6 class="fw-bold">#{{ loop.index }} {{ job.title }}</h6>
+
+              <div class="mt-2">
+                {% if job.urls %}
+                  {% for site, link in job.urls.items() %}
+                    <a class="btn btn-sm btn-outline-primary me-1 mb-1" href="{{ link }}" target="_blank" rel="noopener">🔗 {{ site|capitalize }}</a>
+                  {% endfor %}
+                {% endif %}
+
+                {% if job.jd_text %}
+                  <form action="{{ url_for('deep_analysis_live', rid=rid, idx=loop.index0) }}" method="post" class="d-inline">
+                    <button type="submit" class="btn btn-sm btn-outline-success me-1 mb-1">🔎 Run Deep Analysis</button>
+                  </form>
+                {% endif %}
+              </div>
+            </div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+
+      <p class="small text-muted mt-2">
+        Click <strong>Run Deep Analysis</strong> on any posting to re-run the full pipeline
+        (ATS score, skill gap, and roadmap) against that posting's job description.
+      </p>
+    {% endif %}
+  </div>
+
+</div>
+
+{% endblock %}

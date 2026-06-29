@@ -1,0 +1,168 @@
+{% extends "base.html" %}
+{% block title %}Analyze your Resume{% endblock %}
+{% block content %}
+
+<div class="hero">
+  <span class="badge-pill">🤖 AI-Powered</span>
+  <span class="badge-pill">📄 PDF / DOCX Ready</span>
+  <span class="badge-pill">🗺 Personalized Roadmap</span>
+  <h1 class="mt-3 mb-2">Know exactly where your resume stands</h1>
+  <p class="mb-0">Upload your resume and a job description — in any format — and get an
+     ATS compatibility score, a skill-gap breakdown, a week-by-week learning roadmap,
+     and alternative roles you're already a strong fit for.</p>
+</div>
+
+<form action="{{ url_for('analyze') }}" method="post" enctype="multipart/form-data" id="analyze-form">
+  <div class="row g-4">
+
+    <!-- ===================== Resume column ===================== -->
+    <div class="col-lg-6">
+      <div class="card h-100">
+        <div class="card-header d-flex justify-content-between align-items-center">
+          <span>📄 Resume</span>
+          <span class="text-muted small fw-normal">required</span>
+        </div>
+        <div class="card-body">
+
+          <div class="mode-toggle" data-group="resume">
+            <button type="button" class="mode-btn active" data-mode="text">✍️ Paste Text</button>
+            <button type="button" class="mode-btn" data-mode="file">📁 Upload File</button>
+          </div>
+
+          <div class="mode-pane active" data-group="resume" data-mode="text">
+            <textarea class="form-control" name="resume_text" rows="12"
+                      placeholder="Paste your resume text here..."></textarea>
+          </div>
+
+          <div class="mode-pane" data-group="resume" data-mode="file">
+            <label class="dropzone" for="resume_file">
+              <div class="fs-3 mb-1">📁</div>
+              <div>Click to choose a <strong>PDF</strong> or <strong>DOCX</strong> resume</div>
+              <div class="file-name mt-2" data-filename-for="resume_file"></div>
+            </label>
+            <input type="file" id="resume_file" name="resume_file" accept=".pdf,.docx" class="d-none">
+          </div>
+
+        </div>
+      </div>
+    </div>
+
+    <!-- ===================== Job description column ===================== -->
+    <div class="col-lg-6">
+      <div class="card h-100">
+        <div class="card-header d-flex justify-content-between align-items-center">
+          <span>💼 Job Description</span>
+          <span class="text-muted small fw-normal">required</span>
+        </div>
+        <div class="card-body">
+
+          <div class="mode-toggle" data-group="jd">
+            <button type="button" class="mode-btn active" data-mode="text">✍️ Paste Text</button>
+            <button type="button" class="mode-btn" data-mode="file">📁 Upload File</button>
+            <button type="button" class="mode-btn" data-mode="link">🌐 Link</button>
+          </div>
+
+          <div class="mode-pane active" data-group="jd" data-mode="text">
+            <textarea class="form-control" name="job_description" id="jd_text" rows="12"
+                      placeholder="Paste the job description here..."></textarea>
+          </div>
+
+          <div class="mode-pane" data-group="jd" data-mode="file">
+            <label class="dropzone" for="jd_file">
+              <div class="fs-3 mb-1">📁</div>
+              <div>Click to choose a <strong>PDF</strong> or <strong>DOCX</strong> job posting</div>
+              <div class="file-name mt-2" data-filename-for="jd_file"></div>
+            </label>
+            <input type="file" id="jd_file" name="jd_file" accept=".pdf,.docx" class="d-none">
+          </div>
+
+          <div class="mode-pane" data-group="jd" data-mode="link">
+            <label class="form-label">Job posting URL</label>
+            <div class="input-group mb-2">
+              <input type="text" class="form-control" name="jd_url" id="jd_url" placeholder="https://...">
+              <button class="btn btn-outline-success" type="button" id="preview-jd-btn">Preview</button>
+            </div>
+            <div id="fetch-status" class="small mb-2"></div>
+            <textarea class="form-control" id="jd_preview" rows="8" readonly
+                      placeholder="Fetched job description will appear here for review..."></textarea>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card mt-4">
+    <div class="card-body d-flex flex-wrap align-items-center gap-3">
+      <label class="form-label mb-0 fw-bold">📅 Study hours / week:</label>
+      <input type="number" class="form-control" style="width:90px" name="study_hours"
+             min="1" max="80" value="10">
+      <span class="text-muted small">used to estimate how long your roadmap will take</span>
+
+      <button type="submit" class="btn btn-run btn-lg ms-auto text-white" id="run-btn">
+        Run Full Analysis
+      </button>
+    </div>
+  </div>
+</form>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+// ---------- Generic mode-toggle (pill tabs) ----------
+document.querySelectorAll('.mode-toggle').forEach(toggle => {
+  const group = toggle.dataset.group;
+  toggle.querySelectorAll('.mode-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const mode = btn.dataset.mode;
+      toggle.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b === btn));
+      document.querySelectorAll(`.mode-pane[data-group="${group}"]`).forEach(pane => {
+        pane.classList.toggle('active', pane.dataset.mode === mode);
+      });
+    });
+  });
+});
+
+// ---------- Dropzone filename display ----------
+document.querySelectorAll('input[type="file"]').forEach(input => {
+  input.addEventListener('change', () => {
+    const label = document.querySelector(`[data-filename-for="${input.id}"]`);
+    if (label) label.textContent = input.files.length ? `Selected: ${input.files[0].name}` : '';
+  });
+});
+
+// ---------- JD URL preview (does not auto-submit; just lets the user verify) ----------
+document.getElementById('preview-jd-btn').addEventListener('click', async () => {
+  const url = document.getElementById('jd_url').value.trim();
+  const status = document.getElementById('fetch-status');
+  const preview = document.getElementById('jd_preview');
+  if (!url) { status.innerHTML = '<span class="text-danger">Please paste a job URL.</span>'; return; }
+
+  status.innerHTML = '<span class="text-primary">⏳ Fetching job description…</span>';
+  try {
+    const resp = await fetch("{{ url_for('fetch_jd') }}", {
+      method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: 'jd_url=' + encodeURIComponent(url)
+    });
+    const data = await resp.json();
+    if (!resp.ok) {
+      status.innerHTML = '<span class="text-danger">' + (data.error || 'Failed to fetch.') + '</span>';
+      return;
+    }
+    preview.value = data.text;
+    status.innerHTML = '<span class="text-success">✔ Looks good — this will be used when you run the analysis.</span>';
+  } catch (e) {
+    status.innerHTML = '<span class="text-danger">' + e + '</span>';
+  }
+});
+
+// ---------- Submit lock ----------
+document.getElementById('analyze-form').addEventListener('submit', () => {
+  const btn = document.getElementById('run-btn');
+  btn.disabled = true;
+  btn.innerHTML = '⏳ Running analysis… (a few minutes)';
+});
+</script>
+{% endblock %}
